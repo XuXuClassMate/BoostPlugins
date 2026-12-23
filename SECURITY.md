@@ -42,9 +42,13 @@ the network or filesystem, but it is a denylist/allowlist on source, not an OS b
   trust, with data you are willing to expose to the model's code.
 - On Linux, for untrusted or adversarial model output, run inside a container, VM, or a
   dedicated unprivileged user — do not rely on the AST filter alone.
-- Everything in the bundled proxy binds to `127.0.0.1`. Do not expose it to a network
-  without putting your own authenticated gateway in front.
-- The proxy forwards any API key you set to the upstream server only.
+- The bundled proxy binds to `127.0.0.1` by default. Before exposing it
+  (`BOOST_HOST=0.0.0.0`), set `BOOST_API_KEY` so clients must send a bearer token,
+  and consider `BOOST_RATE_LIMIT_RPM` and `BOOST_MAX_BODY_MB` (see `boostplugins --help`).
+  `/health` stays open for liveness checks and reveals only the strategy names.
+- Upstream keys: set `LMS_API_KEY` to send a bearer token to the model server, or let
+  each client's own `Authorization` header be forwarded. Keys are never logged; proxy
+  logs contain only method and path (no query string, headers, or prompts).
 
 ## Reporting
 

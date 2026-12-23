@@ -15,4 +15,7 @@ from .._core import plugin_check as run, find_constraints, violations  # noqa: F
 NAME = "check"
 SUMMARY = "Find verifiable constraints, check the draft in code, send violations back to the model to fix."
 
-__all__ = ["run", "find_constraints", "violations", "NAME", "SUMMARY"]
+COST = "1 model call + up to 2 repair calls, only when verifiable constraints are found"
+WHEN = "Requests with machine-checkable constraints (length, case, JSON, keywords, endings...)."
+
+__all__ = ["run", "COST", "WHEN", "find_constraints", "violations", "NAME", "SUMMARY"]

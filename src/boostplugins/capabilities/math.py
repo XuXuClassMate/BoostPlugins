@@ -13,4 +13,7 @@ from .._core import plugin_math as run, MATH_ASK, MATH_FINAL  # noqa: F401
 NAME = "math"
 SUMMARY = "Program-aided math: the model writes Python, a sandbox runs it, the model answers from the output."
 
-__all__ = ["run", "NAME", "SUMMARY", "MATH_ASK", "MATH_FINAL"]
+COST = "2 model calls + 1 sandbox run (3 calls if the program needs one fix; plain fallback if no program)"
+WHEN = "Arithmetic / exact computation the model can express as a short Python program."
+
+__all__ = ["run", "COST", "WHEN", "NAME", "SUMMARY", "MATH_ASK", "MATH_FINAL"]
