@@ -144,6 +144,13 @@ then register it in `capabilities/__init__.py`.
 [SECURITY.md](SECURITY.md)** — the OS-level fence is macOS-only; on Linux/Windows the guard
 is a static allowlist plus resource limits, so run untrusted model output in a container.
 
+## Docs
+
+- [Language strategy](docs/LANGUAGE-STRATEGY.md) — Python core + Go proxy shell
+- [Plugins](docs/PLUGINS.md) — capability metadata and how to add one
+- [Benchmark method](docs/BENCHMARK-METHOD.md) — paired comparisons and cost accounting
+- [Roadmap](docs/ROADMAP.md)
+
 ## License & credit
 
 Apache-2.0. Built by **XuXuClassMate**, together with Claude. Derived from NestGate's Boost

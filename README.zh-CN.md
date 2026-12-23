@@ -105,6 +105,13 @@ boostplugins/
 
 `math` 和 `code` 会在沙箱里运行模型写的 Python。**请读 [SECURITY.md](SECURITY.md)**——OS 级隔离仅限 macOS;在 Linux/Windows 上靠的是静态白名单 + 资源限制,所以不可信的模型输出请放进容器里跑。
 
+## 文档
+
+- [语言策略](docs/LANGUAGE-STRATEGY.md) — Python 核心 + Go 代理外壳
+- [插件](docs/PLUGINS.md) — 能力元数据与新增插件的方法
+- [评测方法](docs/BENCHMARK-METHOD.md) — 配对比较与成本核算
+- [路线图](docs/ROADMAP.md)
+
 ## 许可与署名
 
 Apache-2.0。由 **XuXuClassMate** 与 Claude 一起构建。源自 NestGate 的 Boost 代理。欢迎贡献——GitHub 上提 issue 和 PR。
