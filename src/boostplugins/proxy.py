@@ -25,15 +25,20 @@ Strategies (stdlib only, no dependencies):
 
 Environment: BOOST_PORT (default 1235), LMS_URL (default http://127.0.0.1:1234), BOOST_STRATEGIES (default
 "auto,math,code,check,cot,sc5,think"), BOOST_PARALLEL (concurrent upstream requests per question, default 4).
+Hardening (all optional): BOOST_API_KEY (require this bearer token from clients), LMS_API_KEY (send this
+bearer token upstream; a client's own Authorization header is forwarded instead when present),
+BOOST_TIMEOUT_SECS (default 900), BOOST_MAX_BODY_MB (default 10), BOOST_RATE_LIMIT_RPM (per-IP, 0 = off).
 """
 from __future__ import annotations
 
 import collections
+import hmac
 import concurrent.futures as cf
 import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -45,7 +50,29 @@ PORT = int(os.environ.get("BOOST_PORT", "1235"))
 HOST = os.environ.get("BOOST_HOST", "127.0.0.1")
 STRATEGIES = [s.strip() for s in os.environ.get("BOOST_STRATEGIES", "auto,math,code,check,cot,sc5,think").split(",") if s.strip()]
 PARALLEL = int(os.environ.get("BOOST_PARALLEL", "4"))
-TIMEOUT = 900
+TIMEOUT = int(os.environ.get("BOOST_TIMEOUT_SECS", "900"))
+API_KEY = os.environ.get("BOOST_API_KEY", "")
+UPSTREAM_KEY = os.environ.get("LMS_API_KEY", "")
+MAX_BODY = int(float(os.environ.get("BOOST_MAX_BODY_MB", "10")) * 1024 * 1024)
+RATE_LIMIT_RPM = int(os.environ.get("BOOST_RATE_LIMIT_RPM", "0"))
+
+_rate_lock = threading.Lock()
+_rate_hits: dict[str, collections.deque] = {}
+
+
+def _rate_ok(ip: str) -> bool:
+    """Sliding-window per-IP limit; off unless BOOST_RATE_LIMIT_RPM > 0."""
+    if RATE_LIMIT_RPM <= 0:
+        return True
+    now = time.monotonic()
+    with _rate_lock:
+        hits = _rate_hits.setdefault(ip, collections.deque())
+        while hits and hits[0] <= now - 60:
+            hits.popleft()
+        if len(hits) >= RATE_LIMIT_RPM:
+            return False
+        hits.append(now)
+        return True
 
 COT_SYSTEM = ("Think through the problem step by step before answering. Check each step. "
               "Finish with a line of the form: Final answer: <answer>")
@@ -74,9 +101,18 @@ THINK_RE = re.compile(
 
 
 # ----------------------------------------------------------------------------------------------- upstream
+def _upstream_headers(extra=None):
+    headers = {"Content-Type": "application/json"}
+    if UPSTREAM_KEY:
+        headers["Authorization"] = f"Bearer {UPSTREAM_KEY}"
+    if extra:
+        headers.update(extra)
+    return headers
+
+
 def upstream(path, payload=None, method="POST"):
     data = None if payload is None else json.dumps(payload).encode()
-    req = urllib.request.Request(LMS + path, data=data, method=method, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(LMS + path, data=data, method=method, headers=_upstream_headers())
     with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
         return json.loads(r.read())
 
@@ -87,7 +123,10 @@ def complete(body, messages, **over):
     p["messages"] = messages
     p["stream"] = False
     r = upstream("/v1/chat/completions", p)
-    return r["choices"][0]["message"].get("content") or "", r.get("usage", {})
+    try:
+        return r["choices"][0]["message"].get("content") or "", r.get("usage", {})
+    except (KeyError, IndexError, TypeError, AttributeError) as e:
+        raise OSError(f"malformed upstream response: {e}") from e
 
 
 def visible(text):
@@ -167,7 +206,7 @@ def run_strategy(strategy, body):
         return final, _sum(u1, u2)
     m = re.fullmatch(r"sc(\d+)", strategy)
     if m:
-        n = max(2, int(m.group(1)))
+        n = max(2, min(16, int(m.group(1))))  # cap fan-out like code<k>
         cot_msgs = with_system(msgs, COT_SYSTEM)
         temp = body.get("temperature")
         temp = 0.7 if temp in (None, 0) else temp
@@ -201,7 +240,25 @@ class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
-        sys.stderr.write("boost: " + (fmt % args) + "\n")
+        # Method + path only: never log query strings, headers, prompts or keys.
+        path = (self.path or "").split("?", 1)[0]
+        sys.stderr.write(f"boost: {self.command} {path}\n")
+
+    def _authorized(self) -> bool:
+        if not API_KEY:
+            return True
+        sent = self.headers.get("Authorization", "")
+        return hmac.compare_digest(sent, f"Bearer {API_KEY}")
+
+    def _guard(self) -> bool:
+        """Auth + rate limit. Returns False after sending the error response."""
+        if not self._authorized():
+            self._json(401, {"error": {"message": "missing or wrong API key", "type": "invalid_request_error"}})
+            return False
+        if not _rate_ok(self.client_address[0]):
+            self._json(429, {"error": {"message": "rate limit exceeded", "type": "rate_limit_error"}})
+            return False
+        return True
 
     def _json(self, code, obj):
         data = json.dumps(obj).encode()
@@ -212,8 +269,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _proxy_raw(self, body: bytes | None):
-        req = urllib.request.Request(LMS + self.path, data=body, method=self.command,
-                                     headers={"Content-Type": self.headers.get("Content-Type", "application/json")})
+        headers = {"Content-Type": self.headers.get("Content-Type", "application/json")}
+        client_auth = self.headers.get("Authorization")
+        if client_auth:  # forward the client's own key upstream (never logged)
+            headers["Authorization"] = client_auth
+        elif UPSTREAM_KEY:
+            headers["Authorization"] = f"Bearer {UPSTREAM_KEY}"
+        req = urllib.request.Request(LMS + self.path, data=body, method=self.command, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
                 self.send_response(r.status)
@@ -235,6 +297,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(502, {"error": {"message": f"upstream not reachable: {e}"}})
 
     def do_GET(self):
+        if self.path == "/health":  # liveness only; reveals nothing sensitive
+            return self._json(200, {"status": True, "strategies": STRATEGIES})
+        if not self._guard():
+            return
         if self.path.rstrip("/") == "/v1/models":
             try:
                 base = upstream("/v1/models", method="GET")
@@ -242,17 +308,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(502, {"error": {"message": str(e)}})
             data = list(base.get("data", []))
             for m in base.get("data", []):
-                if "embed" in m.get("id", ""):
+                if not m.get("id") or "embed" in m["id"]:
                     continue
                 for s in STRATEGIES:
                     data.append({**m, "id": f"{m['id']}@{s}", "owned_by": "boostplugins"})
             return self._json(200, {"object": "list", "data": data})
-        if self.path == "/health":
-            return self._json(200, {"status": True, "strategies": STRATEGIES})
         return self._proxy_raw(None)
 
     def do_POST(self):
-        raw = self.rfile.read(int(self.headers.get("Content-Length", 0) or 0))
+        if not self._guard():
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+        except ValueError:
+            return self._json(400, {"error": {"message": "invalid Content-Length"}})
+        if length < 0 or length > MAX_BODY:
+            return self._json(413, {"error": {"message": f"request body too large (limit {MAX_BODY} bytes)"}})
+        raw = self.rfile.read(length)
         if self.path.rstrip("/") != "/v1/chat/completions":
             return self._proxy_raw(raw)
         try:
@@ -260,6 +332,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json(400, {"error": {"message": "invalid JSON"}})
         model = str(body.get("model", ""))
+        if "@" in model and not isinstance(body.get("messages"), list):
+            return self._json(400, {"error": {"message": "messages must be a list"}})
         if "@" not in model:
             return self._proxy_raw(raw)
         base_model, strategy = model.rsplit("@", 1)
@@ -311,6 +385,11 @@ Environment:
   LMS_URL            upstream OpenAI server      (default http://127.0.0.1:1234)
   BOOST_STRATEGIES   virtual strategies to list  (default "auto,math,code,check,cot,sc5,think")
   BOOST_PARALLEL     concurrent upstream calls   (default 4)
+  BOOST_API_KEY      require this bearer token from clients (default: none)
+  LMS_API_KEY        bearer token sent upstream (a client's Authorization is forwarded instead)
+  BOOST_TIMEOUT_SECS upstream timeout in seconds (default 900)
+  BOOST_MAX_BODY_MB  max request body size in MB (default 10)
+  BOOST_RATE_LIMIT_RPM  per-IP requests/minute cap (default 0 = off)
 
 Then point any OpenAI client at http://127.0.0.1:{PORT}/v1 and pick a model
 named "<model>@<strategy>", e.g. "your-model@auto".
@@ -326,6 +405,8 @@ def main(argv=None):
         from . import __version__
         print(f"boostplugins {__version__}")
         return 0
+    ThreadingHTTPServer.daemon_threads = True
+    ThreadingHTTPServer.allow_reuse_address = True
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"boostplugins proxy listening on {HOST}:{PORT} -> {LMS} strategies={STRATEGIES}", flush=True)
     try:

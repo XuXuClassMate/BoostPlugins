@@ -146,3 +146,35 @@ otherwise expect the ~1–3 pp variance described above.
 
 *中文读者:方法学与噪声说明见本文件;总体实测结论见 [README.zh-CN](README.zh-CN.md) 的
 「真的有用吗」章节。Built by **XuXuClassMate**, together with Claude.*
+
+Append-only section for BENCHMARKS.md.
+  Paste everything below the horizontal rule at the end of BENCHMARKS.md.
+  This file exists so the existing published results are not retyped or
+  altered in the process of adding the methodology link.
+-->
+
+---
+
+## Method and cost reporting
+
+The numbers above were produced under the paired methodology described in
+[docs/BENCHMARK-METHOD.md](docs/BENCHMARK-METHOD.md): baseline and
+strategy run on the same items, discordant pairs (items fixed vs. items
+broken) reported as raw counts, significance assessed with McNemar's exact
+test, and each arm's rate reported with a Wilson confidence interval.
+Those results come from one small model; they describe that model with
+these strategies and should not be read as a claim about other models.
+
+For all future runs, cost reporting is required alongside accuracy. Each
+new result must state, per item and for each arm: model calls (mean and
+hard cap), prompt and completion tokens (measured only — if the server
+does not report usage, say so rather than estimating), latency (mean and
+p95, with serial/parallel execution noted), and sandbox executions where
+applicable. A result without its cost is incomplete: an accuracy gain
+bought with several times the calls and tokens is a different trade from
+the same gain at near-baseline cost, and readers should not have to guess
+which one they are looking at. The full reporting template, noise-control
+rules (single grading worker, fixed timeouts counted as wrong, no
+best-of-runs selection), and the bar a strategy must clear before it is
+enabled by default are in
+[docs/BENCHMARK-METHOD.md](docs/BENCHMARK-METHOD.md).

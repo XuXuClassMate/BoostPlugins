@@ -17,4 +17,7 @@ from .._core import plugin_code as run, CODE_K  # noqa: F401
 NAME = "code"
 SUMMARY = "Candidates run against the request's tests and model-written tests; the best-supported one wins; failures are repaired."
 
-__all__ = ["run", "CODE_K", "NAME", "SUMMARY"]
+COST = "k candidate calls + 1 test-generation call + sandbox runs; up to 3 repair rounds (k=5 default, code-quick exits early)"
+WHEN = "Code tasks with checkable examples/tests (functions, LeetCode classes, stdin programs)."
+
+__all__ = ["run", "CODE_K", "COST", "WHEN", "NAME", "SUMMARY"]

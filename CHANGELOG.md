@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Go proxy shell in `go/` (stdlib only, single binary): auto/cot/sc/verify/think/check native,
+  math/code explicitly 501 until the Python bridge lands. See `docs/LANGUAGE-STRATEGY.md`.
+- `docs/LANGUAGE-STRATEGY.md`, `docs/ROADMAP.md`, `docs/PLUGINS.md`, `docs/BENCHMARK-METHOD.md`.
+- Capability metadata (`COST`/`WHEN`) and `capabilities.metadata()` registry.
+- `boostplugins.stats`: paired-benchmark helpers (McNemar exact, Wilson interval, cost per gain).
+- Proxy hardening (Python and Go): optional `BOOST_API_KEY` client auth, `LMS_API_KEY` upstream
+  key with client `Authorization` forwarding, `BOOST_MAX_BODY_MB`, `BOOST_RATE_LIMIT_RPM`,
+  `BOOST_TIMEOUT_SECS`; logs carry method+path only.
+- Docker image runs as a non-root user with a `/health` healthcheck.
+
 ### Changed
 - Project display name is now **BoostPlugins**. The GitHub repositories are renamed to `XuXuClassMate/BoostPlugins` and `InnoNestX/BoostPlugins` (old lowercase URLs keep working), and the Hugging Face Space is now `XuXuClassMate/BoostPlugins`. The Python package, `import` name, command and Docker image stay lowercase `boostplugins`.
 - The Docker image now installs v0.1.2.
